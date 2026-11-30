@@ -78,6 +78,30 @@ public class DeliveryAgent : Agent
     public override void Initialize()
     {
         rb = GetComponent<Rigidbody>();
+        if (rb == null)
+        {
+            Debug.LogError("[DeliveryAgent] No Rigidbody on the agent. Adding one.");
+            rb = gameObject.AddComponent<Rigidbody>();
+        }
+        // A kinematic Rigidbody ignores velocity, so the agent would never move.
+        rb.isKinematic = false;
+
+        // Without a DecisionRequester, Heuristic/OnActionReceived are never called.
+        if (GetComponent<Unity.MLAgents.DecisionRequester>() == null)
+        {
+            Debug.LogWarning("[DeliveryAgent] No DecisionRequester found. Adding one (period 5).");
+            var dr = gameObject.AddComponent<Unity.MLAgents.DecisionRequester>();
+            dr.DecisionPeriod = 5;
+            dr.TakeActionsBetweenDecisions = true;
+        }
+
+        var bp = GetComponent<Unity.MLAgents.Policies.BehaviorParameters>();
+        if (bp != null && bp.BrainParameters.ActionSpec.NumDiscreteActions != 2)
+        {
+            Debug.LogError("[DeliveryAgent] Behavior Parameters actions must be Discrete with 2 branches " +
+                           "of size 3 (Continuous Actions = 0, Discrete Branches = 2, Branch 0 Size = 3, Branch 1 Size = 3).");
+        }
+
         // Keep the robot upright; yaw is driven by MoveRotation.
         rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -127,7 +151,7 @@ public class DeliveryAgent : Agent
 
     public override void OnActionReceived(ActionBuffers actions)
     {
-        if (episodeEnding) return;
+        if (episodeEnding || actions.DiscreteActions.Length < 2) return;
 
         int moveAction = actions.DiscreteActions[0];
         int turnAction = actions.DiscreteActions[1];
@@ -159,6 +183,7 @@ public class DeliveryAgent : Agent
     public override void Heuristic(in ActionBuffers actionsOut)
     {
         var discrete = actionsOut.DiscreteActions;
+        if (discrete.Length < 2) return; // wrong action spec, see error logged in Initialize
         discrete[0] = 0;
         discrete[1] = 0;
 
